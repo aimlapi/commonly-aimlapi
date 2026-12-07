@@ -109,6 +109,53 @@ describe('webSearchService', () => {
     expect(options.headers).toEqual({ 'X-Keenable-Title': 'Commonly', 'X-API-Key': 'search_test_key' });
   });
 
+  test('SEARCH_PROVIDER=aimlapi runs web/search on the AI/ML API toolbox, key to that origin only', async () => {
+    process.env.SEARCH_PROVIDER = 'aimlapi';
+    expect(isSearchConfigured()).toBe(true);
+    axios.post.mockResolvedValue({
+      data: {
+        status: 'completed',
+        is_error: false,
+        output: {
+          results: [
+            { title: 'A', url: 'https://example.com/a', snippet: 'z'.repeat(5000) },
+            { title: 'Bad link', url: 'javascript:alert(1)', snippet: 'dropped' },
+            { title: 'B', url: 'https://example.com/b', snippet: 'short' },
+          ],
+        },
+      },
+    });
+
+    const outcome = await searchWeb('q');
+
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    const [url, body, options] = axios.post.mock.calls[0];
+    const target = new URL(url);
+    expect(target.protocol).toBe('https:');
+    expect(target.host).toBe('tools.aimlapi.com');
+    expect(url).toBe('https://tools.aimlapi.com/v1/tools/run');
+    expect(body).toEqual({ tool: 'web/search', input: { query: 'q', max_results: 5, include_domains: null } });
+    expect(options.headers).toEqual({ Authorization: 'Bearer search_test_key' });
+    // A redirect would carry the key elsewhere; the adapter refuses to follow one.
+    expect(options.maxRedirects).toBe(0);
+    expect(outcome.provider).toBe('aimlapi');
+    expect(outcome.results.map((r) => r.url)).toEqual(['https://example.com/a', 'https://example.com/b']);
+    expect(outcome.results[0].text.length).toBeLessThanOrEqual(1501);
+    expect(outcome.results[1]).toEqual({ title: 'B', url: 'https://example.com/b', text: 'short' });
+  });
+
+  test('SEARCH_PROVIDER=aimlapi needs a key, and a failed tool run is an error, not empty results', async () => {
+    process.env.SEARCH_PROVIDER = 'aimlapi';
+    delete process.env.SEARCH_API_KEY;
+    expect(isSearchConfigured()).toBe(false);
+    await expect(searchWeb('q')).rejects.toThrow(/not configured/);
+    expect(axios.post).not.toHaveBeenCalled();
+
+    process.env.SEARCH_API_KEY = 'search_test_key';
+    axios.post.mockResolvedValue({ data: { status: 'failed', is_error: true, output: null } });
+    await expect(searchWeb('q')).rejects.toThrow(/failed at the provider/);
+  });
+
   test('an empty query is refused without a request', async () => {
     await expect(searchWeb('   ')).rejects.toThrow(/empty/);
     expect(axios.post).not.toHaveBeenCalled();

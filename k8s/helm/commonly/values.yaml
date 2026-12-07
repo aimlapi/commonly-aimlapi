@@ -54,8 +54,8 @@ aiProviders:
 
 # Web search for native turns (TASK-267a). Off by default: on, the api-keys
 # ExternalSecret references commonly-dev-search-api-key, and ESO rejects the
-# whole secret if that key is missing. `provider` is exa or tavily, and the
-# key must be that provider's.
+# whole secret if that key is missing. `provider` is exa, tavily, keenable or
+# aimlapi, and the key must be that provider's.
 webSearch:
   enabled: false
   provider: exa

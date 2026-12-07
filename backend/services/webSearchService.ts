@@ -1,8 +1,9 @@
 /**
  * Web search for native turns (TASK-267a).
  *
- * One function, three providers. `SEARCH_PROVIDER` picks `exa` (the default),
- * `tavily`, or `keenable` (which works without SEARCH_API_KEY; a key, if set,
+ * One function, four providers. `SEARCH_PROVIDER` picks `exa` (the default),
+ * `tavily`, `aimlapi` (AI/ML API's toolbox, with an AI/ML API key), or
+ * `keenable` (which works without SEARCH_API_KEY; a key, if set,
  * selects its keyed endpoint), so the provider is a configuration choice, not a dependency
  * (2026-10-15). Exa was chosen on the numbers: a no-card free tier,
  * the cheapest per search after it, and page text an agent can cite.
@@ -94,7 +95,26 @@ const keenable: Adapter = async (query, apiKey) => {
   }));
 };
 
-const ADAPTERS: Record<string, Adapter> = { exa, tavily, keenable };
+// AI/ML API runs search as a tool on its toolbox: one run of `web/search`,
+// keyed by the same AI/ML API key as the rest of the account. The key goes
+// to this one origin only, and redirects are not followed, so it is never
+// replayed to another host.
+const aimlapi: Adapter = async (query, apiKey) => {
+  const { data } = await axios.post('https://tools.aimlapi.com/v1/tools/run', {
+    tool: 'web/search',
+    input: { query, max_results: RESULT_LIMIT, include_domains: null },
+  }, { headers: { Authorization: `Bearer ${apiKey}` }, timeout: TIMEOUT_MS, maxRedirects: 0 });
+  if (data?.is_error) throw new Error('web search failed at the provider');
+  return (Array.isArray(data?.output?.results) ? data.output.results : []).map((row: any) => ({
+    title: clip(row?.title, 200),
+    url: httpUrl(row?.url) || '',
+    text: clip(row?.snippet || row?.text, TEXT_LIMIT),
+  }));
+};
+
+const ADAPTERS: Record<string, Adapter> = {
+  exa, tavily, keenable, aimlapi,
+};
 
 /** Providers that work without SEARCH_API_KEY. */
 const KEYLESS = new Set(['keenable']);
